@@ -1,0 +1,249 @@
+name: Deploy Website
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-website
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    env:
+      # Define tool versions
+      DART_SASS_VERSION: 1.104.0
+      GO_VERSION: 1.27.0
+      HUGO_VERSION: 0.160.1
+      NODE_VERSION: 24.20.0
+
+      # Set the build time zone
+      TZ: Asia/Tokyo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          lfs: false
+
+      - name: Create a local tools directory
+        run: |
+          mkdir -p "${HOME}/.local"
+
+      - name: Install Go
+        if: hashFiles('go.mod') != ''
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Install Node.js
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Dart Sass
+        run: |
+          echo "Installing Dart Sass ${DART_SASS_VERSION}..."
+          curl -sfL --output-dir "${{ runner.temp }}" -O "https://github.com/sass/dart-sass/releases/download/${DART_SASS_VERSION}/dart-sass-${DART_SASS_VERSION}-linux-x64.tar.gz"
+          tar -C "${HOME}/.local" -xf "${{ runner.temp }}/dart-sass-${DART_SASS_VERSION}-linux-x64.tar.gz"
+          echo "${HOME}/.local/dart-sass" >> "${GITHUB_PATH}"
+
+      - name: Install Hugo
+        run: |
+          echo "Installing Hugo ${HUGO_VERSION}..."
+          curl -sfL --output-dir "${{ runner.temp }}" -O "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+          mkdir "${HOME}/.local/hugo"
+          tar -C "${HOME}/.local/hugo" -xf "${{ runner.temp }}/hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+          echo "${HOME}/.local/hugo" >> "${GITHUB_PATH}"
+
+      - name: Log tool versions
+        run: |
+          echo "Logging tool versions..."
+          command -v sass &> /dev/null && echo "Dart Sass: $(sass --version)" || echo "Dart Sass: not installed"
+          command -v go &> /dev/null && echo "Go: $(go version)" || echo "Go: not installed"
+          command -v hugo &> /dev/null && echo "Hugo: $(hugo version)" || echo "Hugo: not installed"
+          command -v node &> /dev/null && echo "Node.js: $(node --version)" || echo "Node.js: not installed"
+
+      - name: Configure Git
+        run: |
+          echo "Configuring Git..."
+          git config --global core.quotepath false
+
+      - name: Fetch full Git history
+        run: |
+          if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+            echo "Fetching full Git history..."
+            git fetch --unshallow
+          fi
+
+      - name: Initialize Git submodules
+        run: |
+          if [[ -f .gitmodules ]]; then
+            echo "Initializing Git submodules..."
+            git submodule update --init --recursive
+          fi
+
+      - name: Install Node.js dependencies
+        run: |
+          if [[ -f package-lock.json ]]; then
+            echo "Installing Node.js dependencies..."
+            npm ci
+          fi
+
+      - name: Cache restore
+        id: cache-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/.cache/hugo
+          key: hugo-${{ github.run_id }}
+          restore-keys: hugo-
+
+      - name: Build for the custom domain
+        run: |
+          echo "Building the project..."
+          hugo build \
+            --gc \
+            --minify \
+            --cacheDir "${{ runner.temp }}/.cache/hugo"
+
+      - name: Archive custom domain build
+        run: zip -r public.zip public/
+
+      - name: Upload custom domain artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: public.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Build for GitHub Pages
+        env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          hugo build \
+            --gc \
+            --minify \
+            --baseURL "${PAGES_BASE_URL:?}/" \
+            --destination "$RUNNER_TEMP/pages-public" \
+            --cacheDir "${{ runner.temp }}/.cache/hugo"
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          include-hidden-files: false
+          path: ${{ runner.temp }}/pages-public
+
+      - name: Cache save
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/.cache/hugo
+          key: ${{ steps.cache-restore.outputs.cache-primary-key }}
+
+  deploy-custom-domain:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: build
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Download site artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: public.zip
+          skip-decompress: true
+
+      - name: Install Tailcat
+        run: |
+          archive=tailcat_0.8.0_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 2 \
+            -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/tailscale/tailcat/releases/download/v0.8.0/$archive"
+          cd "$RUNNER_TEMP"
+          echo "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61  $archive" | sha256sum --check
+          member=$(tar -tzf "$archive" | awk '/(^|\/)tailcat$/ {print}')
+          test -n "$member"
+          tar -xOzf "$archive" "$member" > tailcat
+          chmod 700 tailcat
+
+      - name: Deploy over Tailcat
+        id: deploy
+        env:
+          TAILCAT_ADDRESS: ${{ secrets.TAILCAT_ADDRESS }}
+          TAILCAT_SSH_KEY: ${{ secrets.TAILCAT_SSH_KEY }}
+          TAILCAT_SSH_HOST_KEY: ${{ secrets.TAILCAT_SSH_HOST_KEY }}
+        run: |
+          : "${TAILCAT_ADDRESS:?}" "${TAILCAT_SSH_KEY:?}" "${TAILCAT_SSH_HOST_KEY:?}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$TAILCAT_SSH_KEY" > "$ssh_dir/identity"
+          printf 'nitmic-tailcat %s\n' "$TAILCAT_SSH_HOST_KEY" > "$ssh_dir/known_hosts"
+          unset TAILCAT_SSH_KEY TAILCAT_SSH_HOST_KEY
+          ssh_options=(
+            -F /dev/null -i "$ssh_dir/identity"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null
+            -o ConnectTimeout=30
+            -o 'ProxyCommand=exec "$RUNNER_TEMP/tailcat" "$TAILCAT_ADDRESS" 22'
+          )
+          remote_command=$(cat <<'SSH_COMMAND'
+          set -eu
+          stage=$(mktemp -d "$HOME/.site-deploy.XXXXXXXX")
+          trap 'rm -rf -- "$stage"' EXIT
+          cat > "$stage/public.zip"
+          unzip -q "$stage/public.zip" -d "$stage"
+          test -s "$stage/public/index.html"
+          rsync -r --checksum --delete-delay -- "$stage/public/" "$HOME/public/"
+          rm -rf -- "$stage"
+          trap - EXIT
+          usage=$(du -sk -- "$HOME")
+          printf '%s\n' "${usage%%[[:space:]]*}"
+          SSH_COMMAND
+          )
+          used_kib=$(ssh "${ssh_options[@]}" nitmic-tailcat "$remote_command" < public.zip)
+          [[ "$used_kib" =~ ^[0-9]+$ ]]
+          printf 'used-kib=%s\n' "$used_kib" >> "$GITHUB_OUTPUT"
+
+      - name: Check disk usage
+        env:
+          USED_KIB: ${{ steps.deploy.outputs.used-kib }}
+        run: |
+          printf 'サーバーのホーム使用量 %s MiB / 4096 MiB\n' "$((USED_KIB / 1024))" >> "$GITHUB_STEP_SUMMARY"
+          if (( USED_KIB > 3 * 1024 * 1024 )); then
+            echo "::warning::サーバーのホーム使用量が 3 GiB を超えています"
+            exit 1
+          fi
+
+  deploy-pages:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
