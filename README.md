@@ -1,8 +1,6 @@
 # NITMic 公式 Web サイト
 
-![Custom Domain](https://github.com/nitmic/nitmic.club.nitech.ac.jp/actions/workflows/custom-domain.yml/badge.svg)
-![GitHub Pages](https://github.com/nitmic/nitmic.club.nitech.ac.jp/actions/workflows/pages.yml/badge.svg)
-![workflow](https://github.com/nitmic/nitmic.club.nitech.ac.jp/actions/workflows/disk_space_alert.yml/badge.svg)
+![Deploy Website](https://github.com/nitmic/nitmic.club.nitech.ac.jp/actions/workflows/deploy.yml/badge.svg)
 
 URL：https://nitmic.club.nitech.ac.jp/
 
@@ -50,45 +48,16 @@ NITMic 公式サイトは、大学の提供する [課外活動用ウェブサ�
 
 ### 自動デプロイの設定
 
-NITMic 公式サイトは `main` ブランチが更新される度に、ホスティングサーバーと GitHub Pages へ自動でデプロイされるように設定されています。
-具体的には、GitHub Actions により次のような流れでデプロイが行われます：
+`main` の更新時、Deploy Website ワークフローは GitHub-hosted runner で、独自ドメインと GitHub Pages 向けにそれぞれの公開 URL を使って Hugo をビルドします。独自ドメイン向けの `public.zip` は Tailcat 経由の SSH で大学サーバーに送り、一時ディレクトリに展開してから `rsync` で `~/public/` に反映します。公開後はサーバーのホーム使用量を確認し、3 GiB を超えていれば警告します。GitHub Pages には専用の成果物を公開します。
 
-1. `main` ブランチが更新される
-2. Custom Domain ワークフローにより GitHub Hosted Runner でビルド結果を含む Release を作成し、Self Hosted Runner でホスティングサーバーにデプロイする
-3. GitHub Pages ワークフローにより GitHub Pages 用のビルドとデプロイを行う
-4. Custom Domain ワークフローの完了後、Disk Space Alert ワークフローによりサーバーのディスク容量を確認する
+### Tailcat 受信側のセットアップ
 
-### Self Hosted Runner の起動方法
+1. ホスティングサーバーの `~/.local/bin/tailcat` に Tailcat v0.8.0 を配置します。
+2. CI 専用の SSH 鍵ペアを作り、公開鍵をサーバーの `~/.ssh/nitmic-deploy.pub` に保存します。`"$HOME/.local/bin/tailcat" genkey --key=nitmic-deploy --fixed-region` で接続アドレスとリレー地域を固定します。
+3. サーバーの `crontab -e` に次の行を追加します。Tailcat が稼働中は `flock` が二重起動を防ぎ、再起動や停止後は次の 15 分間隔の実行で起動します。
 
-> [!NOTE]
-> Self Hosted Runner については [公式ドキュメント](https://docs.github.com/ja/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners) を参照してください。
+   ```cron
+   */15 * * * * /usr/bin/flock -n "$HOME/.ssh/nitmic-tailcat.lock" "$HOME/.local/bin/tailcat" serve --key=nitmic-deploy --ssh-authorized-keys="$HOME/.ssh/nitmic-deploy.pub" ssh >/dev/null 2>&1
+   ```
 
-NITMic 公式サイトの Custom Domain ワークフローに含まれるデプロイジョブは、ホスティングサーバー上の Self Hosted Runner で実行しています。
-これは、ほかの方法では VPN 接続が必要になり自動化が困難だったからです。
-なんらかの原因で Self Hosted Runner が停止した場合、ホスティングサービスの管理画面の「SSH ターミナル」を開きホームディレクトリで次のコマンドを実行し Self Hosted Runner を起動してください：
-
-```bash
-export LD_LIBRARY_PATH=/usr/lib64/c++-plesk-13.2.0/lib64:$LD_LIBRARY_PATH && nohup ./actions-runner/run.sh > /dev/null 2>&1 &
-```
-
-`export LD_LIBRARY_PATH=...` は libstdc++ ライブラリのパスを通すためのコマンドです。
-Self Hosted Runner の実行には libstdc++ が必要ですが、ホスティングサーバーではデフォルトでパスが通っていません。
-そのため、`export` コマンドを実行して一時的にパスを通すという処理を行っています。
-
-`nohup` コマンドは、コマンドをバックグラウンドで実行するためのコマンドです。
-権限の問題で Self Hosted Runner をホスティングサーバー上でサービスとして設定できないため、`nohup` コマンドを使用してバックグラウンドで実行しています。
-`> /dev/null 2>&1 &` もバックグラウンドで実行するための設定で、標準出力と標準エラー出力を `/dev/null` にリダイレクトするという処理を行っています。
-
-### ディスク容量の注意点
-
-> [!CAUTION]
-> NITMic のアカウントは 4 GB のディスク容量制限があり、もしディスク容量を超過するとホスティングサービスが一時停止されます。
-
-Self Hosted Runner には自動アップデート機能があり、アップデート時には一時的に 500 MB ～ 1 GB 程度のディスク容量を必要とします。
-ディスク容量が 3 GB を越えたら警告を出すように Disk Space Alert ワークフローを設定しています。
-もしワークフローで警告が出たら、すぐに不要なファイルを削除するなどしてディスク容量を確保してください。
-万が一容量超過でホスティングサービスが一時停止された場合は、情報基盤センターにメールをして復旧を依頼してください。
-また、必要に応じてディスク容量の増量を依頼してください。
-
-> [!NOTE]
-> 課外活動用ウェブサイトホスティングサービスのディスク容量は通常 500 MB ですが、NITMic では幾度かの容量超過を経て 4 GB まで増量されています。
+4. GitHub の `production` 環境に `TAILCAT_ADDRESS`（固定アドレス）、`TAILCAT_SSH_KEY`（CI 専用秘密鍵）、`TAILCAT_SSH_HOST_KEY`（Tailcat の SSH ホスト公開鍵を `ssh-ed25519 BASE64` 形式で）を登録します。ホスト公開鍵は大学サーバー側で確認したものを使います。CI 専用鍵には NITMic ユーザー権限でコマンドを実行できる権限があるため、`main` を保護し、`production` 環境のデプロイ元を `main` に制限します。
