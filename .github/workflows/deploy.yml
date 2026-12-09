@@ -204,7 +204,7 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
             -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null
             -o ConnectTimeout=30
-            -o 'ProxyCommand=exec "$RUNNER_TEMP/tailcat" "$TAILCAT_ADDRESS" 22'
+            -o 'ProxyCommand="$RUNNER_TEMP/tailcat" "$TAILCAT_ADDRESS" 22'
           )
           remote_command=$(cat <<'SSH_COMMAND'
           set -eu
