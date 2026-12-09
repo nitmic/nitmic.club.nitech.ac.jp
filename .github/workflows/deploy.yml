@@ -228,10 +228,21 @@ jobs:
         env:
           USED_KIB: ${{ steps.deploy.outputs.used-kib }}
         run: |
-          printf 'サーバーのホーム使用量 %s MiB / 4096 MiB\n' "$((USED_KIB / 1024))" >> "$GITHUB_STEP_SUMMARY"
-          if (( USED_KIB > 3 * 1024 * 1024 )); then
-            echo "::warning::サーバーのホーム使用量が 3 GiB を超えています"
+          usage=$(LC_ALL=C awk -v used="$USED_KIB" 'BEGIN {
+            printf "%.1f MiB / 4 GiB (%.2f %%)", used / 1024, 100 * used / (4 * 1024 * 1024)
+          }')
+          printf '## 📝 ディスク使用状況レポート\n\nホスティングサーバーのディスク使用量は %s です。\n\n' \
+            "$usage" >> "$GITHUB_STEP_SUMMARY"
+          if (( USED_KIB >= 3 * 1024 * 1024 )); then
+            printf '%s\n' '> [!CAUTION]' '> **対応が必要です**' '>' \
+              '> ディスク使用量が上限に近づいています。不要なファイルを削除してください。' \
+              '> 必要な場合には、情報基盤センターにディスク容量の増量を依頼してください。' >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::ホスティングサーバーのディスク使用量が 3 GiB 以上です"
             exit 1
+          elif (( USED_KIB >= 2 * 1024 * 1024 )); then
+            printf '%s\n' '> [!WARNING]' '> ディスク使用量が 2 GiB に達しました。不要なファイルがないか確認してください。' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s\n' '> [!NOTE]' '> ディスク使用量は正常です。対応は不要です。' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   deploy-pages:
