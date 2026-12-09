@@ -163,7 +163,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     needs: build
-    environment: production
+    environment:
+      name: production
+      url: https://nitmic.club.nitech.ac.jp/
     timeout-minutes: 20
     steps:
       - name: Download site artifact
