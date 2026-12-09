@@ -48,7 +48,10 @@ NITMic 公式サイトは、大学の提供する [課外活動用ウェブサ�
 
 ### 自動デプロイの設定
 
-`main` の更新時、Deploy Website ワークフローは GitHub-hosted runner で、独自ドメインと GitHub Pages 向けにそれぞれの公開 URL を使って Hugo をビルドします。独自ドメイン向けの `public.zip` は Tailcat 経由の SSH で大学サーバーに送り、一時ディレクトリに展開してから `rsync` で `~/public/` に反映します。公開後はサーバーのホーム使用量を確認し、3 GiB を超えていれば警告します。GitHub Pages には専用の成果物を公開します。
+`main` の更新時、Deploy Website ワークフローは GitHub-hosted runner で、独自ドメインと GitHub Pages 向けにそれぞれの公開 URL を使って Hugo をビルドします。
+独自ドメイン向けの `public.zip` は Tailcat 経由の SSH でホスティングサーバーに送り、一時ディレクトリに展開してから `rsync` で `~/public/` に反映します。
+公開後はディスク使用量を確認し、2 GiB 以上で警告し、3 GiB 以上で容量チェックを失敗扱いにします。
+GitHub Pages には専用の成果物を公開します。
 
 ### Tailcat 受信側のセットアップ
 
@@ -60,4 +63,4 @@ NITMic 公式サイトは、大学の提供する [課外活動用ウェブサ�
    */15 * * * * /usr/bin/flock -n "$HOME/.ssh/nitmic-tailcat.lock" "$HOME/.local/bin/tailcat" serve --key=nitmic-deploy --ssh-authorized-keys="$HOME/.ssh/nitmic-deploy.pub" ssh >/dev/null 2>&1
    ```
 
-4. GitHub の `production` 環境に `TAILCAT_ADDRESS`（固定アドレス）、`TAILCAT_SSH_KEY`（CI 専用秘密鍵）、`TAILCAT_SSH_HOST_KEY`（Tailcat の SSH ホスト公開鍵を `ssh-ed25519 BASE64` 形式で）を登録します。ホスト公開鍵は大学サーバー側で確認したものを使います。CI 専用鍵には NITMic ユーザー権限でコマンドを実行できる権限があるため、`main` を保護し、`production` 環境のデプロイ元を `main` に制限します。
+4. GitHub の `production` 環境に `TAILCAT_ADDRESS`（固定アドレス）、`TAILCAT_SSH_KEY`（CI 専用秘密鍵）、`TAILCAT_SSH_HOST_KEY`（Tailcat の SSH ホスト公開鍵を `ssh-ed25519 BASE64` 形式で）を登録します。ホスト公開鍵はホスティングサーバー側で確認したものを使います。CI 専用鍵には NITMic ユーザー権限でコマンドを実行できる権限があるため、`main` を保護し、`production` 環境のデプロイ元を `main` に制限します。
