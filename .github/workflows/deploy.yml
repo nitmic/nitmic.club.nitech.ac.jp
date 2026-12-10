@@ -190,7 +190,7 @@ jobs:
           trap 'rm -rf -- "$stage"' EXIT
           tar -xzf - -C "$stage"
           test -s "$stage/public/index.html"
-          rsync -r --checksum --delete-delay -- "$stage/public/" "$HOME/public/"
+          rsync -r --checksum --delete-delay --perms --chmod=D755,F644 -- "$stage/public/" "$HOME/public/"
           rm -rf -- "$stage"
           trap - EXIT
           usage=$(du -sk -- "$HOME")
