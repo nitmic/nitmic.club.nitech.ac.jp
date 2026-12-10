@@ -120,12 +120,12 @@ jobs:
             --cacheDir "${{ runner.temp }}/.cache/hugo"
 
       - name: Archive site
-        run: zip -r public.zip public/
+        run: tar -czf public.tar.gz public/
 
       - name: Upload site artifact
         uses: actions/upload-artifact@v7
         with:
-          path: public.zip
+          path: public.tar.gz
           archive: false
           if-no-files-found: error
 
@@ -147,7 +147,7 @@ jobs:
       - name: Download site artifact
         uses: actions/download-artifact@v8
         with:
-          name: public.zip
+          name: public.tar.gz
           skip-decompress: true
 
       - name: Install Tailcat
@@ -188,8 +188,7 @@ jobs:
           set -eu
           stage=$(mktemp -d "$HOME/.site-deploy.XXXXXXXX")
           trap 'rm -rf -- "$stage"' EXIT
-          cat > "$stage/public.zip"
-          unzip -q "$stage/public.zip" -d "$stage"
+          tar -xzf - -C "$stage"
           test -s "$stage/public/index.html"
           rsync -r --checksum --delete-delay -- "$stage/public/" "$HOME/public/"
           rm -rf -- "$stage"
@@ -198,7 +197,7 @@ jobs:
           printf '%s\n' "${usage%%[[:space:]]*}"
           SSH_COMMAND
           )
-          used_kib=$(ssh "${ssh_options[@]}" nitmic-tailcat "$remote_command" < public.zip)
+          used_kib=$(ssh "${ssh_options[@]}" nitmic-tailcat "$remote_command" < public.tar.gz)
           [[ "$used_kib" =~ ^[0-9]+$ ]]
           printf 'used-kib=%s\n' "$used_kib" >> "$GITHUB_OUTPUT"
 
