@@ -4,8 +4,6 @@
 
 URL：https://nitmic.club.nitech.ac.jp/
 
-GitHub Pages：https://nitmic.github.io/nitmic.club.nitech.ac.jp/
-
 ## Overview
 
 - **名古屋工業大学コンピュータ俱楽部 NITMic** の公式 Web サイト開発リポジトリです
@@ -48,10 +46,9 @@ NITMic 公式サイトは、大学の提供する [課外活動用ウェブサ�
 
 ### 自動デプロイの設定
 
-`main` の更新時、Deploy Website ワークフローは GitHub-hosted runner で、独自ドメインと GitHub Pages 向けにそれぞれの公開 URL を使って Hugo をビルドします。
-独自ドメイン向けの `public.zip` は Tailcat 経由の SSH でホスティングサーバーに送り、一時ディレクトリに展開してから `rsync` で `~/public/` に反映します。
+`main` の更新時、Deploy Website ワークフローは GitHub-hosted runner で Hugo を使ってサイトをビルドします。
+ビルド成果物を `public.zip` にまとめ、Tailcat 経由の SSH でホスティングサーバーに送ります。サーバー上の一時ディレクトリに展開し、`rsync` で `~/public/` に反映します。
 公開後はディスク使用量を確認し、2 GiB 以上で警告し、3 GiB 以上で容量チェックを失敗扱いにします。
-GitHub Pages には専用の成果物を公開します。
 
 ### Tailcat 受信側のセットアップ
 
