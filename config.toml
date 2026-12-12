@@ -1,4 +1,5 @@
 baseURL = 'https://nitmic.club.nitech.ac.jp/'
+timeZone = "Asia/Tokyo"
 # languageCode = 'en-us'
 # title = 'My New Hugo Site'
 
